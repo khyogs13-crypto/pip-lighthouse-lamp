@@ -1,90 +1,50 @@
-// Every tuning number, colour and hotspot in one place. The scene is a fixed
-// 1280x720 logical stage; the renderer scales it to the window, so no rule
-// below depends on the screen size.
+// config.js — the one place that knows the stage: canvas size, palette,
+// hotspot spots, and where everything in the cottage stands.
+// Nothing here runs the game; main.js reads it.
 
-export const STAGE = { width: 1280, height: 720 };
-
-/** Where the dialogue box and the inventory strip sit on the stage. */
-export const DIALOGUE = { x: 40, y: 540, width: 1200, height: 92 };
-export const INVENTORY = { x: 40, y: 646, width: 1200, height: 58, slot: 54, gap: 12 };
-
-export const WALK = { speed: 300, bob: 3 };
-
-/** Pip's home position, standing on the rug in front of the window. */
-export const PIP_HOME = { x: 640, y: 520 };
-
-export const PALETTE = {
-  wallTop: '#3a2b4d',
-  wallBottom: '#5c3a54',
-  wainscot: '#2e2138',
-  floor: '#6b4a2f',
-  floorDark: '#54371f',
-  rug: '#a63d40',
-  rugTrim: '#e8b04b',
-  windowFrame: '#2b1d33',
-  skyTop: '#0d1230',
-  skyBottom: '#274b7a',
-  sea: '#16324f',
-  seaLight: '#2a5a86',
-  moon: '#f4e9c8',
-  table: '#7a5230',
-  tableTop: '#8f6238',
-  brass: '#d9a441',
-  brassDark: '#a67c2e',
-  brassLight: '#f2cd7e',
-  shelf: '#5d3d24',
-  cat: '#3f3a44',
-  catLight: '#6b6572',
-  pipCoat: '#2e7d6b',
-  pipSkin: '#f2c9a0',
-  pipHair: '#4a2f1d',
-  pipCap: '#c96f2e',
-  dialogue: '#fff8e7',
-  dialogueInk: '#2b1d33',
-  ink: '#efe6d0',
-  gold: '#e8b04b',
-  glow: '#ffd977',
-};
-
-/**
- * The clickable things in the room. `shape` is a circle ({x, y, r}) or a
- * rectangle ({x, y, w, h}); `walkTo` is where Pip stands to use it.
- */
-export const HOTSPOTS = [
-  {
-    id: 'lamp', label: 'Brass lamp', kind: 'circle',
-    shape: { x: 1010, y: 380, r: 62 }, walkTo: 930,
-    hint: 'The lighthouse lamp. It has gone out.',
+const CONFIG = {
+  width: 1280,
+  height: 720,
+  floorY: 600,          // the floor line Pip walks on
+  walkSpeed: 260,       // pixels per second
+  palette: {
+    wallTop: '#5d4a6b',     // dusk mauve at the top of the wall
+    wallBottom: '#8a6a72',  // warmer rose where the wall meets the floor
+    floor: '#6b4a2f',
+    floorDark: '#54371f',
+    wood: '#7a5230',
+    woodDark: '#5e3d22',
+    brass: '#d9a441',
+    brassDark: '#a67c2e',
+    brassLight: '#f4c95d',
+    glass: '#cfe8ef',
+    ink: '#2b1d16',
+    cream: '#f6e8c8',
+    rug: '#a33b3b',
+    rugDark: '#7e2c2c',
+    gold: '#ffd76a',
+    skyTop: '#2e3a6e',
+    skyBottom: '#e08a5a',
+    sea: '#274b63',
+    seaDark: '#1b3547',
   },
-  {
-    id: 'oilcan', label: 'Oil can', kind: 'circle',
-    shape: { x: 1120, y: 180, r: 44 }, walkTo: 1000,
-    hint: 'A can of lamp oil on the shelf.',
+  // Hotspots: id, centre, radius, label shown on hover.
+  hotspots: [
+    { id: 'lamp',   x: 720,  y: 400, r: 78, label: 'Brass lamp' },
+    { id: 'oil',    x: 990,  y: 112, r: 58, label: 'Oil can' },
+    { id: 'match',  x: 598,  y: 452, r: 46, label: 'Matchbox' },
+    { id: 'cat',    x: 300,  y: 585, r: 78, label: 'Miso the cat' },
+    { id: 'window', x: 210,  y: 240, r: 122, label: 'Round window' },
+    { id: 'clock',  x: 1165, y: 340, r: 92, label: 'Grandfather clock' },
+  ],
+  // Where Pip stands when the game opens, and where he walks to for each spot.
+  pipStartX: 640,
+  walkTo: {
+    lamp: 720, oil: 990, match: 600, cat: 340, window: 300, clock: 1060,
   },
-  {
-    id: 'matches', label: 'Matchbox', kind: 'circle',
-    shape: { x: 880, y: 400, r: 36 }, walkTo: 860,
-    hint: 'A box of matches on the table.',
-  },
-  {
-    id: 'cat', label: 'Miso the cat', kind: 'circle',
-    shape: { x: 250, y: 480, r: 65 }, walkTo: 380,
-    hint: 'Miso, the keeper cat, asleep on her cushion.',
-  },
-  {
-    id: 'window', label: 'Round window', kind: 'circle',
-    shape: { x: 330, y: 250, r: 150 }, walkTo: 430,
-    hint: 'The round window looks out over the sea.',
-  },
-  {
-    id: 'clock', label: 'Grandfather clock', kind: 'rect',
-    shape: { x: 1160, y: 300, w: 90, h: 220 }, walkTo: 1080,
-    hint: 'The old clock ticks away the evening.',
-  },
-];
-
-/** The two things Pip can carry. The inventory strip shows both at once. */
-export const ITEMS = {
-  oil: { id: 'oil', name: 'Oil Can', short: 'Oil' },
-  matches: { id: 'matches', name: 'Matchbox', short: 'Matches' },
+  // The two inventory slots, drawn in the strip at the bottom.
+  inventory: [
+    { id: 'oil',   label: 'Oil can' },
+    { id: 'match', label: 'Matches' },
+  ],
 };
