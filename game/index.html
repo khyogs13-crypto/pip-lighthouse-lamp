@@ -1,20 +1,52 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pip and the Lighthouse Lamp</title>
-<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #141021; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  /* Read aloud, never shown: the status line screen readers announce. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #17101d;
+    height: 100%;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: sans-serif;
+  }
+  #wrap {
+    width: min(1280px, 100vw);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #5d4a6b;
+  }
+  #help {
+    color: #b9a8c8;
+    font-size: 13px;
+    text-align: center;
+    padding: 8px 0 0;
+    margin: 0;
+  }
 </style>
 </head>
 <body>
-<canvas id="game" width="1280" height="720" aria-label="Pip and the Lighthouse Lamp: a point and click game. Click the lamp, the oil can, the matches, the cat, the window and the clock."></canvas>
-<p id="status" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <p id="help">Pip and the Lighthouse Lamp — click the glowing spots. Tab chooses, Enter uses, 1 and 2 use pocket items, M mutes.</p>
+</div>
+<script src="src/config.js"></script>
+<script src="src/state.js"></script>
+<script src="src/story.js"></script>
+<script src="src/render.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/input.js"></script>
+<script src="src/shots.js"></script>
+<script src="src/main.js"></script>
 </body>
 </html>
