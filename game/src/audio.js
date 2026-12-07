@@ -1,98 +1,111 @@
-// Every sound the game makes, synthesised with WebAudio: no audio files, no
-// network. Each sound is a few oscillators, so the whole game stays silent
-// until the player first clicks (the browser's rule), and M mutes it all.
+// audio.js — every sound is synthesised with WebAudio. No audio files,
+// no network. M mutes everything, music included.
 
-let audioContext = null;
-let muted = false;
+const AudioBox = {
+  ctx: null,
+  master: null,
+  musicTimer: null,
+  musicStep: 0,
 
-function context() {
-  if (audioContext === null) {
-    const Ctor = window.AudioContext ?? window.webkitAudioContext;
-    if (!Ctor) return null;
-    audioContext = new Ctor();
-  }
-  if (audioContext.state === 'suspended') void audioContext.resume();
-  return audioContext;
-}
+  // Lazily created on the first user gesture (browsers block audio before it).
+  ensure() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return true;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.5;
+      this.master.connect(this.ctx.destination);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
 
-export function setMuted(value) {
-  muted = value;
-}
+  setMuted(muted, state) {
+    if (state) state.muted = muted;
+    if (this.master) this.master.gain.value = muted ? 0 : 0.5;
+  },
 
-/** Unlock the audio on the player's first click, so later sounds play. */
-export function unlockAudio() {
-  context();
-}
+  tone(freq, dur, type, vol, when, slideTo) {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime + (when || 0);
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol || 0.25, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(t0);
+    o.stop(t0 + dur + 0.05);
+  },
 
-function tone(freq, start, duration, type = 'sine', volume = 0.12) {
-  if (muted) return;
-  const ctx = context();
-  if (ctx === null) return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-  gain.gain.setValueAtTime(0, ctx.currentTime + start);
-  gain.gain.linearRampToValueAtTime(volume, ctx.currentTime + start + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + duration);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(ctx.currentTime + start);
-  osc.stop(ctx.currentTime + start + duration + 0.05);
-}
+  noise(dur, vol, filterFreq, when) {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime + (when || 0);
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = filterFreq || 1200;
+    const g = this.ctx.createGain();
+    g.gain.value = vol || 0.2;
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start(t0);
+  },
 
-function noiseBurst(start, duration, volume = 0.08) {
-  if (muted) return;
-  const ctx = context();
-  if (ctx === null) return;
-  const length = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(volume, ctx.currentTime + start);
-  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + duration);
-  source.connect(gain);
-  gain.connect(ctx.destination);
-  source.start(ctx.currentTime + start);
-}
+  // --- the game's own sounds ---
+  click() { this.tone(660, 0.07, 'triangle', 0.18); },
+  pickup() {
+    this.tone(523, 0.1, 'sine', 0.22);
+    this.tone(784, 0.14, 'sine', 0.22, 0.08);
+  },
+  pour() {
+    this.noise(0.7, 0.16, 900);
+    this.tone(300, 0.5, 'sine', 0.08, 0.1, 180);
+  },
+  strike() {
+    this.noise(0.12, 0.3, 4000);
+    this.tone(1800, 0.05, 'square', 0.06, 0.02);
+  },
+  whoosh() {
+    this.noise(0.9, 0.2, 600);
+    this.tone(220, 0.9, 'sine', 0.12, 0, 440);
+  },
+  meow() {
+    this.tone(620, 0.28, 'sine', 0.2, 0, 880);
+    this.tone(880, 0.2, 'sine', 0.14, 0.24, 640);
+  },
+  tick() { this.tone(1200, 0.03, 'square', 0.05); },
+  fanfare() {
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((n, i) => this.tone(n, 0.35, 'triangle', 0.22, i * 0.14));
+    this.tone(1319, 0.6, 'triangle', 0.2, 0.6);
+  },
 
-/** Play the sound for a named game event. */
-export function playSound(name) {
-  switch (name) {
-    case 'click':
-      tone(660, 0, 0.07, 'triangle', 0.08);
-      break;
-    case 'talk':
-      tone(520, 0, 0.09, 'sine', 0.09);
-      tone(620, 0.08, 0.1, 'sine', 0.07);
-      break;
-    case 'look':
-      tone(440, 0, 0.12, 'sine', 0.07);
-      tone(554, 0.1, 0.14, 'sine', 0.07);
-      break;
-    case 'pickup':
-      tone(523, 0, 0.1, 'triangle', 0.1);
-      tone(784, 0.09, 0.16, 'triangle', 0.1);
-      break;
-    case 'pour':
-      tone(392, 0, 0.12, 'sine', 0.09);
-      tone(330, 0.12, 0.14, 'sine', 0.09);
-      tone(262, 0.26, 0.2, 'sine', 0.09);
-      break;
-    case 'strike':
-      noiseBurst(0, 0.18, 0.12);
-      tone(880, 0.05, 0.1, 'sine', 0.06);
-      break;
-    case 'win':
-      for (const [freq, at] of [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.36]]) {
-        tone(freq, at, 0.3, 'triangle', 0.11);
-      }
-      break;
-    default:
-      tone(440, 0, 0.08, 'sine', 0.07);
-      break;
-  }
-}
+  // --- a quiet music-box loop over a slow lullaby line ---
+  startMusic() {
+    if (!this.ctx || this.musicTimer) return;
+    const line = [392, 440, 523, 587, 523, 440, 392, 330];
+    this.musicTimer = setInterval(() => {
+      if (!this.ctx) return;
+      const n = line[this.musicStep % line.length];
+      this.musicStep++;
+      this.tone(n, 0.9, 'sine', 0.05);
+      this.tone(n / 2, 1.2, 'sine', 0.03);
+    }, 620);
+  },
+};
