@@ -1,130 +1,108 @@
-// The story: what happens when Pip uses a hotspot, and what everybody says.
-// Every line is original. The cat remembers what Pip has done, so her lines
-// change as the evening goes on; the puzzles are solved from the story, not
-// by combining everything with everything.
+// story.js — every word in the game, and what each hotspot does.
+// lineFor(id, state) answers a click: the words to show, and one effect
+// for main.js to carry out ('takeOil', 'pourOil', 'takeMatch', 'light',
+// or null when the click only talks). Nothing here touches the canvas.
 
-import { giveItem, hasItem, say } from './state.js';
+const STORY = {
+  intro: {
+    speaker: 'Pip',
+    text: 'Dusk is falling. The lamp has gone out, and the ship comes at eight. I have to light it.',
+  },
+  lamp: {
+    dark: {
+      speaker: 'Pip',
+      text: 'The brass lamp is cold and dark. It needs oil first.',
+    },
+    oiled: {
+      speaker: 'Pip',
+      text: 'The lamp is full of oil now. It only needs a flame.',
+    },
+    lit: {
+      speaker: 'Pip',
+      text: 'The lamp is burning bright! The beam is sweeping the sea!',
+    },
+  },
+  oil: {
+    take: {
+      speaker: 'Pip',
+      text: 'The oil can! I lift it down from the shelf, careful not to spill a drop.',
+    },
+    gone: {
+      speaker: 'Pip',
+      text: 'The shelf is empty now. The oil is in my pocket.',
+    },
+  },
+  match: {
+    take: {
+      speaker: 'Pip',
+      text: 'Matches. Just one will do — the rest stay dry in the box.',
+    },
+    gone: {
+      speaker: 'Pip',
+      text: 'The matchbox is light now. I have what I need.',
+    },
+  },
+  window: {
+    dark: {
+      speaker: 'Pip',
+      text: 'Beyond the glass the sea is turning purple. Somewhere out there, the ship is coming.',
+    },
+    lit: {
+      speaker: 'Pip',
+      text: 'The beam reaches across the water — and there she is! The ship sees us!',
+    },
+  },
+  clock: {
+    speaker: 'Pip',
+    text: 'Half past seven. Thirty minutes before the ship comes in. No time to dawdle.',
+  },
+  win: {
+    speaker: 'Pip',
+    text: 'She is coming home! The light brought her back safe. We did it, Miso!',
+  },
+  // Miso the cat: her lines change as the puzzle moves on.
+  cat: [
+    { speaker: 'Miso', text: 'Mrrp. The dark is coming, Pip. Hurry, hurry.' },
+    { speaker: 'Miso', text: 'Mrrp! That smells like lamp oil. You are doing it, Pip.' },
+    { speaker: 'Miso', text: 'Mrrp. Oil in the lamp! Now, a little spark, yes?' },
+    { speaker: 'Miso', text: 'Mrrp! A match! Careful with the flame, little keeper.' },
+    { speaker: 'Miso', text: 'Mrrrr! The light is back. The ship will see us now.' },
+  ],
+};
 
-export const INTRO_LINE =
-  'The lamp is out, and the ship comes in at eight. Oil, then a flame — that is the whole job, Pip.';
-
-function lampLine(state) {
-  const f = state.flags;
-  if (f.lampLit) return 'The lamp burns bright. The beam turns over the sea, steady as a heartbeat.';
-  if (f.lampOiled) {
-    if (hasItem(state, 'matches')) {
-      return 'The wick is oiled and ready. Strike a match, Pip!';
-    }
-    return 'The wick is oiled and waiting. It needs a flame now — where are the matches?';
-  }
-  if (hasItem(state, 'oil')) {
-    return 'The lamp is dry as a bone. Pour the oil in first.';
-  }
-  return 'The lamp is dry as a bone. It needs oil before anything will burn.';
-}
-
-function catLine(state) {
-  const f = state.flags;
-  f.catMet = true;
-  if (f.lampLit) return 'Miso: Purrr. The ship is safe, and you smell of lamp oil. Good human.';
-  if (f.lampOiled) return 'Miso: You smell of oil, Pip. One spark and the night is ours.';
-  if (f.oilTaken && f.matchesTaken) return 'Miso: Oil in one hand, matches in the other. You are almost a keeper, Pip.';
-  if (f.oilTaken) return 'Miso: You smell of oil. The matches are on the table, if your paws can reach.';
-  if (f.matchesTaken) return 'Miso: Matches! Careful with those. The oil can is up on the shelf.';
-  return 'Miso: Mrrp? The lamp is out, Pip. A keeper does not sleep on a dark night.';
-}
-
-function windowLine(state) {
-  const f = state.flags;
-  f.shipSeen = true;
-  if (f.lampLit) return 'The ship turns toward the light, slow and safe. She saw it. She is coming home.';
-  return 'Out on the water, the ship creeps closer through the dark. She needs the light, Pip.';
-}
-
-function clockLine(state) {
-  const f = state.flags;
-  f.clockSeen = true;
-  if (f.lampLit) return 'Half past seven, and the lamp is lit. The clock can tick all it likes now.';
-  return 'Half past seven. The ship comes at eight — one hour to bring the light back.';
-}
-
-/** What happens when Pip reaches a hotspot. Returns the sound to play. */
-export function useHotspot(state, id) {
-  const f = state.flags;
+function lineFor(id, s) {
   switch (id) {
-    case 'oilcan': {
-      if (f.oilTaken) {
-        say(state, 'Pip', 'The shelf is empty now. The oil is in my pocket — well, in my hand.');
-        return 'talk';
-      }
-      f.oilTaken = true;
-      giveItem(state, 'oil');
-      say(state, 'Pip', 'Got it! A full can of lamp oil. Heavy, and it smells of summer lightning.');
-      return 'pickup';
-    }
-    case 'matches': {
-      if (f.matchesTaken) {
-        say(state, 'Pip', 'The matchbox is already in my pocket. One box, plenty of sparks.');
-        return 'talk';
-      }
-      f.matchesTaken = true;
-      giveItem(state, 'matches');
-      say(state, 'Pip', 'Matches! Dry as toast. One spark is all the lamp needs.');
-      return 'pickup';
-    }
-    case 'lamp': {
-      if (f.lampLit) {
-        say(state, 'Pip', lampLine(state));
-        return 'talk';
-      }
-      if (!f.lampOiled) {
-        if (hasItem(state, 'oil')) {
-          f.lampOiled = true;
-          say(state, 'Pip', 'Pip pours the oil in, slow and steady. The wick drinks it up, dark and ready.');
-          return 'pour';
-        }
-        say(state, 'Pip', lampLine(state));
-        return 'talk';
-      }
-      if (hasItem(state, 'matches')) {
-        f.lampLit = true;
-        f.won = true;
-        state.screen = 'win';
-        say(state, 'Pip', 'The match catches — and the lamp wakes up! Light pours out over the sea!');
-        return 'win';
-      }
-      say(state, 'Pip', lampLine(state));
-      return 'talk';
-    }
+    case 'lamp':
+      if (s.lit) return { line: STORY.lamp.lit, effect: null };
+      if (s.oilPoured && s.hasMatch) return { line: null, effect: 'light' };
+      if (s.oilPoured) return { line: STORY.lamp.oiled, effect: null };
+      if (s.hasOil) return { line: null, effect: 'pourOil' };
+      return { line: STORY.lamp.dark, effect: null };
+    case 'oil':
+      if (s.hasOil) return { line: STORY.oil.gone, effect: null };
+      return { line: STORY.oil.take, effect: 'takeOil' };
+    case 'match':
+      if (s.hasMatch) return { line: STORY.match.gone, effect: null };
+      return { line: STORY.match.take, effect: 'takeMatch' };
     case 'cat':
-      say(state, 'Miso', catLine(state));
-      return 'talk';
+      return { line: STORY.cat[puzzleStage(s)], effect: null };
     case 'window':
-      say(state, 'Pip', windowLine(state));
-      return 'look';
+      return { line: s.lit ? STORY.window.lit : STORY.window.dark, effect: null };
     case 'clock':
-      say(state, 'Pip', clockLine(state));
-      return 'talk';
+      return { line: STORY.clock, effect: null };
     default:
-      return 'talk';
+      return { line: null, effect: null };
   }
 }
 
-/** The hint line for a hotspot, shown when the cursor rests on it. */
-export function hotspotHint(id) {
-  const hints = {
-    lamp: 'Dark, dry, waiting.',
-    oilcan: 'Lamp oil, up on the shelf.',
-    matches: 'A box of matches.',
-    cat: 'Keeper of the cushion.',
-    window: 'The sea, the ship, and the dark.',
-    clock: 'Ticking toward eight.',
-  };
-  return hints[id] ?? '';
-}
-
-/** Start the game over from the title screen's beginning. */
-export function startGame(state) {
-  state.screen = 'play';
-  say(state, 'Pip', INTRO_LINE);
-}
+// The special lines the effects themselves speak (after the action lands).
+const EFFECT_LINES = {
+  pourOil: {
+    speaker: 'Pip',
+    text: 'I pour the oil in, slow and steady. Now it needs a flame.',
+  },
+  light: {
+    speaker: 'Pip',
+    text: 'I strike the match... the wick catches! The lamp is lit!',
+  },
+};
