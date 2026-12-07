@@ -1,12 +1,9 @@
-// The painted scene: every line the player sees is drawn here, on one canvas,
-// with no images and no files. The room is a lighthouse keeper's cottage at
-// dusk; the round window is the focal point, and the brass lamp is the second.
+// render.js — everything the eye sees, drawn in code on one canvas.
+// Characters are single connected shapes: a body drawn as one closed
+// bezier blob, legs drawn first so they emerge from inside the body,
+// heads joined by a neck. No rectangles floating above boxy legs.
 
-import { DIALOGUE, HOTSPOTS, INVENTORY, PALETTE as P, STAGE } from './config.js';
-import { inventoryItems } from './state.js';
-import { hotspotHint } from './story.js';
-
-function roundRect(ctx, x, y, w, h, r) {
+function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -21,111 +18,149 @@ function ellipse(ctx, x, y, rx, ry) {
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
 }
 
-/** A fixed set of stars, so the sky never twinkles differently each frame. */
-const STARS = [
-  [120, 90, 1.6], [210, 60, 1.2], [300, 120, 1.8], [390, 70, 1.1], [470, 140, 1.5],
-  [90, 200, 1.3], [180, 170, 1.0], [430, 210, 1.2], [520, 90, 1.4], [260, 220, 1.0],
-  [150, 280, 1.1], [350, 280, 1.3], [500, 250, 1.0], [60, 140, 1.2], [480, 180, 1.6],
-];
+function pill(ctx, x, y, w, h) {
+  rr(ctx, x, y, w, h, h / 2);
+}
 
-function drawWindow(ctx, state) {
-  const cx = 330, cy = 250, r = 150;
-  // The glow of the lamp, when lit, spills out of the window.
-  if (state.flags.lampLit) {
-    const glow = ctx.createRadialGradient(cx, cy, 20, cx, cy, 320);
-    glow.addColorStop(0, 'rgba(255, 214, 120, 0.55)');
-    glow.addColorStop(1, 'rgba(255, 214, 120, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(cx - 330, cy - 330, 660, 660);
-  }
+function drawScene(ctx, s, t) {
+  const P = CONFIG.palette;
+  const W = CONFIG.width;
+
+  // --- wall and floor ---
+  const wall = ctx.createLinearGradient(0, 0, 0, CONFIG.floorY);
+  wall.addColorStop(0, P.wallTop);
+  wall.addColorStop(1, P.wallBottom);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, CONFIG.floorY);
+  ctx.fillStyle = P.floor;
+  ctx.fillRect(0, CONFIG.floorY, W, 4);
+  ctx.fillStyle = P.floorDark;
+  ctx.fillRect(0, CONFIG.floorY + 4, W, 8);
+
+  // a framed painting of the lighthouse, to give the wall a focal point
+  ctx.fillStyle = P.woodDark;
+  rr(ctx, 428, 148, 132, 108, 6);
+  ctx.fill();
+  ctx.fillStyle = '#2e3a6e';
+  ctx.fillRect(438, 158, 112, 88);
+  ctx.fillStyle = '#e08a5a';
+  ctx.fillRect(438, 210, 112, 36);
+  ctx.fillStyle = '#274b63';
+  ctx.fillRect(438, 226, 112, 20);
+  // lighthouse tower: wide white tower with dark bands, red roof, gold light
+  ctx.fillStyle = '#f6e8c8';
+  ctx.fillRect(484, 176, 20, 54);
+  ctx.fillStyle = '#31456b';
+  ctx.fillRect(484, 192, 20, 8);
+  ctx.fillRect(484, 210, 20, 8);
+  ctx.fillStyle = '#a33b3b';
+  ctx.beginPath();
+  ctx.moveTo(480, 176);
+  ctx.lineTo(508, 176);
+  ctx.lineTo(494, 160);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffd76a';
+  ctx.beginPath();
+  ctx.arc(494, 166, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawWindow(ctx, s, t);
+  drawShelf(ctx, s);
+  drawClock(ctx, s, t);
+  drawTable(ctx, s, t);
+  drawRugAndCat(ctx, s, t);
+  drawPip(ctx, s, t);
+  drawDialogue(ctx, s);
+  drawInventory(ctx, s);
+  drawHover(ctx, s, t);
+  if (s.won) drawWin(ctx, s, t);
+}
+
+// --- the round window: dusk sky, sea, and (when won) the ship ---
+function drawWindow(ctx, s, t) {
+  const P = CONFIG.palette;
+  const cx = 210, cy = 240, r = 120;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  const sky = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+
+  const sky = ctx.createLinearGradient(0, cy - r, 0, cy + 20);
   sky.addColorStop(0, P.skyTop);
-  sky.addColorStop(0.55, P.skyBottom);
-  sky.addColorStop(0.56, P.sea);
-  sky.addColorStop(1, P.seaLight);
+  sky.addColorStop(1, P.skyBottom);
   ctx.fillStyle = sky;
   ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-  // Stars and the moon.
-  ctx.fillStyle = '#fff8e0';
-  for (const [sx, sy, sr] of STARS) {
-    const tw = 0.6 + 0.4 * Math.sin(state.time * 1.5 + sx);
-    ctx.globalAlpha = tw;
+
+  // stars
+  ctx.fillStyle = 'rgba(255,244,200,0.9)';
+  const stars = [[150, 150], [190, 130], [250, 160], [290, 140], [170, 185], [270, 200]];
+  for (const [sx, sy] of stars) {
     ctx.beginPath();
-    ctx.arc(cx - r + sx * (2 * r / 560), cy - r + sy * (2 * r / 380), sr, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 1.8 + Math.sin(t * 2 + sx) * 0.7, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = P.moon;
+
+  // sun going down
+  ctx.fillStyle = '#ffb36b';
   ctx.beginPath();
-  ctx.arc(cx + 78, cy - 82, 26, 0, Math.PI * 2);
+  ctx.arc(265, 205, 20, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(210, 200, 160, 0.5)';
-  ctx.beginPath();
-  ctx.arc(cx + 70, cy - 88, 6, 0, Math.PI * 2);
-  ctx.arc(cx + 86, cy - 74, 4, 0, Math.PI * 2);
-  ctx.fill();
-  // The sea, with a slow swell.
-  ctx.strokeStyle = 'rgba(180, 215, 245, 0.35)';
+
+  // sea
+  ctx.fillStyle = P.sea;
+  ctx.fillRect(cx - r, cy + 30, r * 2, r);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
   ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i += 1) {
-    const wy = cy + 38 + i * 26;
+  for (let i = 0; i < 3; i++) {
+    const wy = cy + 55 + i * 22;
     ctx.beginPath();
     for (let x = cx - r; x <= cx + r; x += 8) {
-      const y = wy + Math.sin(x * 0.02 + state.time * 0.9 + i * 2) * 4;
-      if (x === cx - r) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      const y = wy + Math.sin(x * 0.05 + t * 1.5 + i * 2) * 3;
+      if (x === cx - r) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
-  // The ship, creeping in through the dark.
-  const shipX = cx - 40 + Math.sin(state.time * 0.08) * 6;
-  const shipY = cy + 62;
-  ctx.fillStyle = '#101826';
-  ctx.beginPath();
-  ctx.moveTo(shipX - 52, shipY);
-  ctx.lineTo(shipX + 52, shipY);
-  ctx.lineTo(shipX + 38, shipY + 16);
-  ctx.lineTo(shipX - 38, shipY + 16);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillRect(shipX - 8, shipY - 34, 5, 34);
-  ctx.fillRect(shipX + 12, shipY - 24, 4, 24);
-  ctx.fillStyle = '#ffd977';
-  ctx.beginPath();
-  ctx.arc(shipX - 30, shipY - 8, 3, 0, Math.PI * 2);
-  ctx.arc(shipX + 5, shipY - 8, 3, 0, Math.PI * 2);
-  ctx.arc(shipX + 28, shipY - 8, 3, 0, Math.PI * 2);
-  ctx.fill();
-  // The beam, once the lamp is lit: it sweeps the sea.
-  if (state.flags.lampLit) {
-    const sweep = Math.sin(state.time * 0.5) * 0.5;
-    ctx.save();
-    ctx.translate(cx, cy + 10);
-    ctx.rotate(sweep * 0.35);
-    const beam = ctx.createLinearGradient(0, 0, 300, 0);
-    beam.addColorStop(0, 'rgba(255, 226, 140, 0.75)');
-    beam.addColorStop(1, 'rgba(255, 226, 140, 0)');
-    ctx.fillStyle = beam;
+
+  // the ship, sailing in once the lamp is lit and the win lands
+  if (s.lit) {
+    const sx = s.shipX;
+    ctx.fillStyle = '#1c2733';
     ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(300, -52);
-    ctx.lineTo(300, 52);
-    ctx.lineTo(0, 8);
+    ctx.moveTo(sx - 42, cy + 62);
+    ctx.lineTo(sx + 42, cy + 62);
+    ctx.lineTo(sx + 30, cy + 78);
+    ctx.lineTo(sx - 30, cy + 78);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
+    ctx.fillRect(sx - 3, cy + 8, 5, 56);
+    ctx.fillStyle = '#f6e8c8';
+    ctx.beginPath();
+    ctx.moveTo(sx + 2, cy + 12);
+    ctx.lineTo(sx + 34, cy + 34);
+    ctx.lineTo(sx + 2, cy + 52);
+    ctx.closePath();
+    ctx.fill();
+    // the lamp's beam catches her sail
+    if (s.won) {
+      ctx.fillStyle = 'rgba(255,215,106,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(sx + 2, cy + 12);
+      ctx.lineTo(sx + 34, cy + 34);
+      ctx.lineTo(sx + 2, cy + 52);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   ctx.restore();
-  // The frame and the crossbars.
-  ctx.strokeStyle = P.windowFrame;
-  ctx.lineWidth = 16;
+
+  // window frame: thick brass ring, crossbars, sill
+  ctx.strokeStyle = P.brassDark;
+  ctx.lineWidth = 12;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.strokeStyle = P.woodDark;
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(cx - r, cy);
@@ -133,416 +168,476 @@ function drawWindow(ctx, state) {
   ctx.moveTo(cx, cy - r);
   ctx.lineTo(cx, cy + r);
   ctx.stroke();
-  ctx.fillStyle = P.brass;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+  ctx.fillStyle = P.wood;
+  rr(ctx, cx - 90, cy + r - 6, 180, 16, 6);
   ctx.fill();
 }
 
-function drawRoom(ctx, state) {
-  // Walls and floor.
-  const wall = ctx.createLinearGradient(0, 0, 0, 470);
-  wall.addColorStop(0, P.wallTop);
-  wall.addColorStop(1, P.wallBottom);
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, STAGE.width, 470);
-  ctx.fillStyle = P.wainscot;
-  ctx.fillRect(0, 430, STAGE.width, 40);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(0, 430, STAGE.width, 4);
-  const floor = ctx.createLinearGradient(0, 470, 0, 720);
-  floor.addColorStop(0, P.floor);
-  floor.addColorStop(1, P.floorDark);
-  ctx.fillStyle = floor;
-  ctx.fillRect(0, 470, STAGE.width, 250);
-  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-  ctx.lineWidth = 2;
-  for (let y = 500; y < 720; y += 42) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(STAGE.width, y);
-    ctx.stroke();
-  }
-  // The rug, where Pip stands.
-  ctx.fillStyle = P.rug;
-  ellipse(ctx, 640, 585, 330, 62);
+// --- shelf with the oil can (until Pip takes it) ---
+function drawShelf(ctx, s) {
+  const P = CONFIG.palette;
+  ctx.fillStyle = P.woodDark;
+  rr(ctx, 920, 140, 170, 14, 5);
   ctx.fill();
-  ctx.strokeStyle = P.rugTrim;
-  ctx.lineWidth = 5;
-  ellipse(ctx, 640, 585, 300, 50);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(232, 176, 75, 0.6)';
-  ctx.lineWidth = 2;
-  ellipse(ctx, 640, 585, 250, 38);
-  ctx.stroke();
-
-  drawWindow(ctx, state);
-
-  // The shelf with the oil can and books.
-  ctx.fillStyle = P.shelf;
-  ctx.fillRect(1020, 210, 220, 14);
-  ctx.fillStyle = '#4a2f1c';
-  ctx.fillRect(1030, 224, 10, 26);
-  ctx.fillRect(1220, 224, 10, 26);
-  drawBooks(ctx, 1040, 150);
-  drawOilCan(ctx, 1120, 178, 1);
-  // The grandfather clock.
-  drawClock(ctx, 1205, 300, state);
-  // The table with the lamp and the matchbox.
-  ctx.fillStyle = P.table;
-  ctx.fillRect(850, 420, 300, 16);
-  ctx.fillRect(870, 436, 16, 90);
-  ctx.fillRect(1114, 436, 16, 90);
-  ctx.fillStyle = P.tableTop;
-  ctx.fillRect(850, 420, 300, 8);
-  drawLamp(ctx, 1010, 400, state.flags.lampLit, state.flags.lampOiled);
-  drawMatchbox(ctx, 880, 408);
-  // Miso's cushion.
-  ctx.fillStyle = '#7a4a6b';
-  ellipse(ctx, 250, 505, 110, 28);
-  ctx.fill();
-  ctx.fillStyle = '#8f5a80';
-  ellipse(ctx, 250, 498, 95, 22);
-  ctx.fill();
-  drawCat(ctx, 250, 478, state);
+  if (!s.hasOil) drawOilCan(ctx, 1005, 138, 1.15);
 }
 
-function drawBooks(ctx, x, y) {
-  const colours = ['#b3563f', '#4a7a5c', '#3f6ea6', '#c99a3f'];
-  let bx = x;
-  for (let i = 0; i < 4; i += 1) {
-    ctx.fillStyle = colours[i];
-    ctx.fillRect(bx, y + 8 + i * 2, 16, 52 - i * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.fillRect(bx + 3, y + 12 + i * 2, 10, 3);
-    bx += 20;
-  }
-}
-
-function drawOilCan(ctx, x, y, scale) {
+function drawOilCan(ctx, x, yBottom, scale) {
+  const P = CONFIG.palette;
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x, yBottom);
   ctx.scale(scale, scale);
-  ctx.fillStyle = P.brassDark;
-  ctx.fillRect(-26, -18, 52, 36);
+  // body: one rounded can, spout rising from its shoulder, handle loop
   ctx.fillStyle = P.brass;
-  ctx.fillRect(-26, -18, 52, 10);
-  ctx.fillStyle = P.brassLight;
-  ctx.fillRect(-26, -18, 8, 36);
-  // Spout and handle.
-  ctx.strokeStyle = P.brassDark;
-  ctx.lineWidth = 7;
   ctx.beginPath();
-  ctx.moveTo(26, -8);
-  ctx.lineTo(44, -26);
-  ctx.stroke();
+  ctx.moveTo(-24, 0);
+  ctx.lineTo(-24, -26);
+  ctx.quadraticCurveTo(-24, -42, -8, -42);
+  ctx.lineTo(8, -42);
+  ctx.quadraticCurveTo(24, -42, 24, -26);
+  ctx.lineTo(24, 0);
+  ctx.quadraticCurveTo(0, 7, -24, 0);
+  ctx.closePath();
+  ctx.fill();
+  // spout: a thick pouring beak, not a stick
+  ctx.beginPath();
+  ctx.moveTo(12, -40);
+  ctx.quadraticCurveTo(34, -52, 40, -72);
+  ctx.lineTo(30, -76);
+  ctx.quadraticCurveTo(22, -56, 2, -44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = P.brassDark;
+  ellipse(ctx, 35, -74, 7, 4);
+  ctx.fill();
+  // handle loop on the far side
+  ctx.strokeStyle = P.brassDark;
   ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(-26, -10);
-  ctx.quadraticCurveTo(-44, -14, -40, 6);
+  ctx.arc(-26, -22, 10, Math.PI * 0.5, Math.PI * 1.5);
   ctx.stroke();
   ctx.fillStyle = P.brassDark;
-  ctx.fillRect(-8, -26, 16, 8);
+  ellipse(ctx, 0, -42, 9, 4);
+  ctx.fill();
+  ctx.fillStyle = P.brassLight;
+  ctx.fillRect(-19, -36, 5, 30);
   ctx.restore();
 }
 
-function drawMatchbox(ctx, x, y) {
-  ctx.fillStyle = '#a63d40';
-  roundRect(ctx, x - 26, y - 12, 52, 24, 4);
+// --- grandfather clock, hands at half past seven ---
+function drawClock(ctx, s, t) {
+  const P = CONFIG.palette;
+  const x = 1108, y = 190, w = 116, h = CONFIG.floorY - y;
+  // case: one tall shape, waist narrower than head and base
+  ctx.fillStyle = P.woodDark;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + 60);
+  ctx.lineTo(x + w - 14, y + 90);
+  ctx.lineTo(x + w - 14, y + h - 40);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x + 14, y + h - 40);
+  ctx.lineTo(x + 14, y + 90);
+  ctx.lineTo(x, y + 60);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#e8b04b';
-  ctx.fillRect(x - 26, y - 12, 52, 6);
-  ctx.fillStyle = '#fff8e7';
-  ctx.font = 'bold 11px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('MATCHES', x, y + 7);
-  // One match leaning on the box.
-  ctx.strokeStyle = '#e8c890';
+  ctx.fillStyle = P.wood;
+  ctx.fillRect(x + 8, y + 8, w - 16, 44);
+  // face
+  ctx.fillStyle = P.cream;
+  ellipse(ctx, x + w / 2, y + 92, 42, 42);
+  ctx.fill();
+  ctx.strokeStyle = P.ink;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + 92, 42, 0, Math.PI * 2);
+  ctx.stroke();
+  // ticks
+  ctx.fillStyle = P.ink;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(x + w / 2 + Math.sin(a) * 35, y + 92 - Math.cos(a) * 35, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // hands: half past seven — hour hand near 7.5, minute hand at 6
+  const cxp = x + w / 2, cyp = y + 92;
+  ctx.strokeStyle = P.ink;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(x + 30, y + 10);
-  ctx.lineTo(x + 42, y - 14);
+  ctx.moveTo(cxp, cyp);
+  ctx.lineTo(cxp + Math.sin(3.93) * 24, cyp - Math.cos(3.93) * 24);
   ctx.stroke();
-  ctx.fillStyle = '#c0392b';
-  ctx.beginPath();
-  ctx.arc(x + 42, y - 15, 4, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawLamp(ctx, x, y, lit, oiled) {
-  // The lamp's own glow, when lit.
-  if (lit) {
-    const glow = ctx.createRadialGradient(x, y - 30, 8, x, y - 30, 130);
-    glow.addColorStop(0, 'rgba(255, 214, 120, 0.8)');
-    glow.addColorStop(1, 'rgba(255, 214, 120, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - 140, y - 170, 280, 280);
-  }
-  ctx.fillStyle = P.brassDark;
-  ellipse(ctx, x, y + 18, 42, 10);
-  ctx.fill();
-  ctx.fillStyle = P.brass;
-  ctx.fillRect(x - 30, y - 6, 60, 24);
-  ctx.fillStyle = P.brassLight;
-  ctx.fillRect(x - 30, y - 6, 60, 7);
-  ctx.fillStyle = P.brassDark;
-  ctx.fillRect(x - 5, y - 34, 10, 28);
-  ctx.fillStyle = lit ? '#ffe9a8' : '#c9b896';
-  ellipse(ctx, x, y - 38, 20, 26);
-  ctx.fill();
-  ctx.strokeStyle = P.brassDark;
   ctx.lineWidth = 3;
-  ellipse(ctx, x, y - 38, 20, 26);
+  ctx.beginPath();
+  ctx.moveTo(cxp, cyp);
+  ctx.lineTo(cxp, cyp + 32);
   ctx.stroke();
-  if (lit) {
-    // The flame.
-    const flick = Math.sin(Date.now() / 90) * 2;
-    ctx.fillStyle = '#ffb347';
-    ctx.beginPath();
-    ctx.moveTo(x, y - 78 + flick);
-    ctx.quadraticCurveTo(x + 10, y - 58, x, y - 48);
-    ctx.quadraticCurveTo(x - 10, y - 58, x, y - 78 + flick);
-    ctx.fill();
-    ctx.fillStyle = '#fff3c4';
-    ctx.beginPath();
-    ctx.moveTo(x, y - 66 + flick);
-    ctx.quadraticCurveTo(x + 5, y - 54, x, y - 50);
-    ctx.quadraticCurveTo(x - 5, y - 54, x, y - 66 + flick);
-    ctx.fill();
-  } else if (!oiled) {
-    ctx.fillStyle = 'rgba(43, 29, 51, 0.8)';
-    ctx.font = 'bold 13px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('dry', x, y - 58);
-  }
-}
-
-function drawClock(ctx, x, y, state) {
-  ctx.fillStyle = '#4a2f1c';
-  roundRect(ctx, x - 45, y - 110, 90, 220, 10);
+  ctx.fillStyle = P.brass;
+  ctx.beginPath();
+  ctx.arc(cxp, cyp, 4, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#efe6d0';
-  ctx.beginPath();
-  ctx.arc(x, y - 62, 32, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#2b1d33';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y - 62, 32, 0, Math.PI * 2);
-  ctx.stroke();
-  // Half past seven.
-  const hourAngle = ((7.5 / 12) * Math.PI * 2) - Math.PI / 2;
-  const minAngle = ((30 / 60) * Math.PI * 2) - Math.PI / 2;
-  ctx.beginPath();
-  ctx.moveTo(x, y - 62);
-  ctx.lineTo(x + Math.cos(hourAngle) * 16, y - 62 + Math.sin(hourAngle) * 16);
-  ctx.moveTo(x, y - 62);
-  ctx.lineTo(x + Math.cos(minAngle) * 24, y - 62 + Math.sin(minAngle) * 24);
-  ctx.stroke();
-  // The pendulum, swinging.
-  const swing = Math.sin(state.time * 1.8) * 0.35;
+  // pendulum behind glass, gently swinging
+  const swing = Math.sin(t * 1.2) * 0.12;
   ctx.strokeStyle = P.brass;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(x, y - 10);
-  ctx.lineTo(x + Math.sin(swing) * 34, y + 52);
+  ctx.moveTo(cxp, y + 150);
+  ctx.lineTo(cxp + Math.sin(swing) * 26, y + 230);
   ctx.stroke();
   ctx.fillStyle = P.brass;
-  ctx.beginPath();
-  ctx.arc(x + Math.sin(swing) * 34, y + 56, 10, 0, Math.PI * 2);
+  ellipse(ctx, cxp + Math.sin(swing) * 26, y + 234, 12, 16);
   ctx.fill();
 }
 
-function drawCat(ctx, x, y, state) {
-  const breathing = Math.sin(state.time * 1.2) * 2;
-  // Body, curled on the cushion.
-  ctx.fillStyle = P.cat;
-  ellipse(ctx, x, y + 8 + breathing * 0.3, 62, 30);
+// --- table and the brass lamp ---
+function drawTable(ctx, s, t) {
+  const P = CONFIG.palette;
+  // top
+  ctx.fillStyle = P.wood;
+  rr(ctx, 560, 462, 330, 20, 8);
   ctx.fill();
-  ctx.fillStyle = P.catLight;
-  ellipse(ctx, x - 8, y + 12, 34, 16);
+  ctx.fillStyle = P.woodDark;
+  ctx.fillRect(575, 482, 14, CONFIG.floorY - 482);
+  ctx.fillRect(861, 482, 14, CONFIG.floorY - 482);
+  // cloth runner
+  ctx.fillStyle = '#7e2c2c';
+  ctx.fillRect(640, 462, 170, 20);
+  // matchbox on the left end of the table
+  if (!s.hasMatch) drawMatchbox(ctx, 598, 460);
+  drawLamp(ctx, s, t);
+}
+
+function drawMatchbox(ctx, x, yBottom) {
+  ctx.save();
+  ctx.translate(x, yBottom);
+  ctx.fillStyle = '#31456b';
+  rr(ctx, -26, -22, 52, 22, 4);
   ctx.fill();
-  // Tail curled around.
-  ctx.strokeStyle = P.cat;
-  ctx.lineWidth = 12;
+  ctx.fillStyle = '#f6e8c8';
+  ctx.fillRect(-26, -22, 52, 8);
+  ctx.fillStyle = '#c94f4f';
   ctx.beginPath();
-  ctx.arc(x + 40, y + 14, 26, -0.6, 1.4);
-  ctx.stroke();
-  // Head with ears.
-  ctx.fillStyle = P.cat;
-  ctx.beginPath();
-  ctx.arc(x - 48, y - 12, 24, 0, Math.PI * 2);
+  ctx.arc(0, -11, 7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(x - 66, y - 28);
-  ctx.lineTo(x - 60, y - 46);
-  ctx.lineTo(x - 48, y - 30);
-  ctx.closePath();
-  ctx.moveTo(x - 38, y - 32);
-  ctx.lineTo(x - 30, y - 48);
-  ctx.lineTo(x - 26, y - 28);
-  ctx.closePath();
-  ctx.fill();
-  // Closed, sleeping eyes and a pink nose.
-  ctx.strokeStyle = '#1d1420';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x - 56, y - 12, 5, Math.PI * 1.15, Math.PI * 1.85);
-  ctx.arc(x - 40, y - 12, 5, Math.PI * 1.15, Math.PI * 1.85);
-  ctx.stroke();
-  ctx.fillStyle = '#c96f7a';
-  ctx.beginPath();
-  ctx.moveTo(x - 50, y - 2);
-  ctx.lineTo(x - 44, y - 2);
-  ctx.lineTo(x - 47, y + 3);
-  ctx.closePath();
-  ctx.fill();
-  // Whiskers.
-  ctx.strokeStyle = 'rgba(239, 230, 208, 0.7)';
-  ctx.lineWidth = 1;
-  for (const dy of [-4, 0, 4]) {
-    ctx.beginPath();
-    ctx.moveTo(x - 52, y + dy);
-    ctx.lineTo(x - 78, y + dy - 3);
-    ctx.moveTo(x - 44, y + dy);
-    ctx.lineTo(x - 22, y + dy - 3);
-    ctx.stroke();
+  ctx.fillStyle = '#f6e8c8';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('MATCHES', 0, 15);
+  ctx.restore();
+}
+
+function drawLamp(ctx, s, t) {
+  const P = CONFIG.palette;
+  const x = 720, baseY = 462;
+  // glow while lit
+  if (s.lit) {
+    const flick = 0.75 + Math.sin(t * 7) * 0.08 + Math.sin(t * 13) * 0.05;
+    const glow = ctx.createRadialGradient(x, baseY - 78, 8, x, baseY - 78, 190 * flick);
+    glow.addColorStop(0, 'rgba(255,205,90,0.55)');
+    glow.addColorStop(1, 'rgba(255,205,90,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 200, baseY - 280, 400, 340);
   }
-}
-
-function drawPip(ctx, state) {
-  const pip = state.pip;
-  const bob = pip.walking ? Math.abs(Math.sin(state.time * 12)) * WALK_BOB : Math.sin(state.time * 2) * 1;
-  const x = pip.x;
-  const y = pip.y - bob;
-  // Legs.
-  ctx.strokeStyle = '#2b1d33';
-  ctx.lineWidth = 7;
-  const step = pip.walking ? Math.sin(state.time * 12) * 8 : 0;
-  ctx.beginPath();
-  ctx.moveTo(x - 6, y - 34);
-  ctx.lineTo(x - 10 + step, y);
-  ctx.moveTo(x + 6, y - 34);
-  ctx.lineTo(x + 10 - step, y);
-  ctx.stroke();
-  // Coat.
-  ctx.fillStyle = P.pipCoat;
-  roundRect(ctx, x - 17, y - 78, 34, 48, 12);
-  ctx.fill();
-  ctx.fillStyle = '#e8b04b';
-  ctx.fillRect(x - 17, y - 78, 34, 5);
-  ctx.fillRect(x - 2, y - 78, 4, 48);
-  // Arms.
-  ctx.strokeStyle = P.pipCoat;
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.moveTo(x - 15, y - 66);
-  ctx.lineTo(x - 24, y - 44 + (pip.walking ? step * 0.5 : 0));
-  ctx.moveTo(x + 15, y - 66);
-  ctx.lineTo(x + 24, y - 44 - (pip.walking ? step * 0.5 : 0));
-  ctx.stroke();
-  // Head, cap and face.
-  ctx.fillStyle = P.pipSkin;
-  ctx.beginPath();
-  ctx.arc(x, y - 92, 17, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = P.pipCap;
-  ctx.beginPath();
-  ctx.arc(x, y - 97, 17, Math.PI, 0);
-  ctx.fill();
-  ctx.fillRect(x - 17, y - 99, 34, 5);
-  ctx.fillStyle = P.pipCap;
-  ellipse(ctx, x + 14 * pip.facing, y - 96, 10, 4);
-  ctx.fill();
-  // Hair tuft and eyes.
-  ctx.fillStyle = P.pipHair;
-  ctx.beginPath();
-  ctx.arc(x - 6, y - 104, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#1d1420';
-  ctx.beginPath();
-  ctx.arc(x - 6 + 4 * pip.facing, y - 92, 2, 0, Math.PI * 2);
-  ctx.arc(x + 6 + 4 * pip.facing, y - 92, 2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#1d1420';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(x + 3 * pip.facing, y - 84, 4, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-  // A little brass lantern on his belt, the keeper's mark.
+  // brass base: one flowing shape, foot to stem
   ctx.fillStyle = P.brass;
-  ctx.fillRect(x + 12, y - 52, 8, 12);
-}
-
-const WALK_BOB = 3;
-
-function drawHotspotHints(ctx, state) {
-  const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.4);
-  for (const spot of HOTSPOTS) {
-    const active = state.hovered === spot.id || state.focused === spot.id;
-    const s = spot.shape;
-    ctx.save();
-    ctx.globalAlpha = active ? 0.95 : 0.35 + pulse * 0.3;
-    ctx.strokeStyle = active ? P.glow : '#fff8e7';
-    ctx.lineWidth = active ? 4 : 2;
-    ctx.setLineDash([8, 6]);
-    if (spot.kind === 'circle') {
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r + (active ? 6 : 2), 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      roundRect(ctx, s.x - 6, s.y - 6, s.w + 12, s.h + 12, 10);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    // A sparkle that says "click me".
-    const sx = s.x + (s.r ?? s.w / 2) * 0.6;
-    const sy = s.y - (s.r ?? s.h / 2) * 0.7;
-    ctx.fillStyle = P.glow;
+  ctx.beginPath();
+  ctx.moveTo(x - 34, baseY);
+  ctx.quadraticCurveTo(x - 30, baseY - 14, x - 12, baseY - 18);
+  ctx.quadraticCurveTo(x - 6, baseY - 34, x - 4, baseY - 44);
+  ctx.lineTo(x + 4, baseY - 44);
+  ctx.quadraticCurveTo(x + 6, baseY - 34, x + 12, baseY - 18);
+  ctx.quadraticCurveTo(x + 30, baseY - 14, x + 34, baseY);
+  ctx.quadraticCurveTo(x, baseY + 6, x - 34, baseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = P.brassLight;
+  ctx.fillRect(x - 26, baseY - 12, 6, 8);
+  // glass chimney
+  ctx.fillStyle = s.lit ? 'rgba(255,236,170,0.92)' : 'rgba(207,232,239,0.75)';
+  ctx.beginPath();
+  ctx.moveTo(x - 16, baseY - 44);
+  ctx.quadraticCurveTo(x - 20, baseY - 84, x - 10, baseY - 104);
+  ctx.lineTo(x + 10, baseY - 104);
+  ctx.quadraticCurveTo(x + 20, baseY - 84, x + 16, baseY - 44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = P.brassDark;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // flame
+  if (s.lit) {
+    const f = 1 + Math.sin(t * 9) * 0.12;
+    ctx.fillStyle = '#ffb62e';
     ctx.beginPath();
-    ctx.moveTo(sx, sy - 7);
-    ctx.quadraticCurveTo(sx + 2, sy - 2, sx + 7, sy);
-    ctx.quadraticCurveTo(sx + 2, sy + 2, sx, sy + 7);
-    ctx.quadraticCurveTo(sx - 2, sy + 2, sx - 7, sy);
-    ctx.quadraticCurveTo(sx - 2, sy - 2, sx, sy - 7);
+    ctx.moveTo(x, baseY - 96);
+    ctx.quadraticCurveTo(x + 10 * f, baseY - 74, x, baseY - 58);
+    ctx.quadraticCurveTo(x - 10 * f, baseY - 74, x, baseY - 96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.moveTo(x, baseY - 86);
+    ctx.quadraticCurveTo(x + 5, baseY - 70, x, baseY - 62);
+    ctx.quadraticCurveTo(x - 5, baseY - 70, x, baseY - 86);
+    ctx.closePath();
+    ctx.fill();
+    // beam sweeping out of the window: the window sits up-left of the
+    // lamp, at about -2.86 rad, so the cone is drawn along +x and the
+    // whole drawing is rotated to that bearing, sweeping +-0.45 rad.
+    const ang = Math.sin(s.beamTime * 0.7) * 0.45;
+    ctx.save();
+    ctx.translate(x, baseY - 78);
+    ctx.rotate(-2.86 + ang);
+    const beam = ctx.createLinearGradient(0, 0, 420, 0);
+    beam.addColorStop(0, 'rgba(255,220,120,0.5)');
+    beam.addColorStop(1, 'rgba(255,220,120,0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(420, -90);
+    ctx.lineTo(420, 90);
+    ctx.lineTo(0, 14);
+    ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
-  // The hovered hotspot's label, floating above the cursor's target.
-  const active = HOTSPOTS.find((s) => s.id === state.hovered || s.id === state.focused);
-  if (active && state.screen === 'play') {
-    const label = `${active.label} — ${hotspotHint(active.id)}`;
-    ctx.font = '15px Georgia, serif';
-    const w = ctx.measureText(label).width + 24;
-    const s = active.shape;
-    const lx = Math.min(Math.max(20, s.x - w / 2), STAGE.width - w - 20);
-    const ly = (s.y - (s.r ?? s.h / 2)) - 44;
-    ctx.fillStyle = 'rgba(43, 29, 51, 0.92)';
-    roundRect(ctx, lx, ly, w, 30, 8);
-    ctx.fill();
-    ctx.fillStyle = '#ffe9a8';
-    ctx.textAlign = 'left';
-    ctx.fillText(label, lx + 12, ly + 20);
-  }
 }
 
-function drawDialogue(ctx, state) {
-  const d = state.dialogue;
-  if (!d) return;
-  ctx.fillStyle = 'rgba(255, 248, 231, 0.97)';
-  roundRect(ctx, DIALOGUE.x, DIALOGUE.y, DIALOGUE.width, DIALOGUE.height, 12);
+// --- rug and Miso the cat, sitting as one connected shape ---
+function drawRugAndCat(ctx, s, t) {
+  const P = CONFIG.palette;
+  ctx.fillStyle = P.rug;
+  ellipse(ctx, 300, 592, 120, 18);
   ctx.fill();
-  ctx.strokeStyle = P.gold;
+  ctx.strokeStyle = P.rugDark;
   ctx.lineWidth = 3;
-  roundRect(ctx, DIALOGUE.x, DIALOGUE.y, DIALOGUE.width, DIALOGUE.height, 12);
+  ctx.beginPath();
+  ctx.ellipse(300, 592, 96, 12, 0, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = '#7a3b2e';
-  ctx.font = 'bold 15px Georgia, serif';
+
+  const x = 300, baseY = 592;
+  const breathe = Math.sin(t * 1.8) * 1.5;
+  ctx.save();
+  ctx.translate(x, baseY);
+  // tail: one long curve sweeping out behind her
+  ctx.strokeStyle = '#e8a34c';
+  ctx.lineWidth = 12;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-38, -8);
+  ctx.quadraticCurveTo(-78, -6, -84, -34 + Math.sin(t * 1.3) * 5);
+  ctx.stroke();
+  // body: a single sitting blob — haunch, chest and back in one outline
+  ctx.fillStyle = '#e8a34c';
+  ctx.beginPath();
+  ctx.moveTo(-40, 0);
+  ctx.quadraticCurveTo(-46, -52, -18, -62);
+  ctx.quadraticCurveTo(4, -70, 22, -56);
+  ctx.quadraticCurveTo(38, -40, 36, -12);
+  ctx.quadraticCurveTo(34, 0, 20, 0);
+  ctx.quadraticCurveTo(0, 4, -40, 0);
+  ctx.closePath();
+  ctx.fill();
+  // stripes on her back
+  ctx.strokeStyle = '#c97e2e';
+  ctx.lineWidth = 4;
+  for (const [sx, sy] of [[-22, -44], [-8, -52], [8, -50]]) {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(sx + 4, sy + 12, sx - 2, sy + 20);
+    ctx.stroke();
+  }
+  // head, joined to the chest by a neck that overlaps the body
+  ctx.fillStyle = '#e8a34c';
+  ctx.beginPath();
+  ctx.arc(16, -72 + breathe * 0.3, 24, 0, Math.PI * 2);
+  ctx.fill();
+  // ears
+  ctx.beginPath();
+  ctx.moveTo(0, -88);
+  ctx.lineTo(6, -106);
+  ctx.lineTo(14, -90);
+  ctx.closePath();
+  ctx.moveTo(22, -92);
+  ctx.lineTo(30, -108);
+  ctx.lineTo(38, -90);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f6c8c8';
+  ctx.beginPath();
+  ctx.moveTo(5, -90);
+  ctx.lineTo(7, -100);
+  ctx.lineTo(11, -91);
+  ctx.closePath();
+  ctx.moveTo(26, -93);
+  ctx.lineTo(29, -101);
+  ctx.lineTo(33, -91);
+  ctx.closePath();
+  ctx.fill();
+  // face
+  ctx.fillStyle = P.ink;
+  ctx.beginPath();
+  ctx.arc(8, -74, 2.6, 0, Math.PI * 2);
+  ctx.arc(24, -74, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  // closed happy eyes when the lamp is lit
+  if (s.lit) {
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(8, -74, 5, Math.PI, 0);
+    ctx.arc(24, -74, 5, Math.PI, 0);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#c96a7a';
+  ctx.beginPath();
+  ctx.moveTo(13, -66);
+  ctx.lineTo(19, -66);
+  ctx.lineTo(16, -62);
+  ctx.closePath();
+  ctx.fill();
+  // front paws tucked under her chest
+  ctx.fillStyle = '#f0b26a';
+  ellipse(ctx, 6, -4, 12, 6);
+  ctx.fill();
+  ellipse(ctx, 26, -4, 12, 6);
+  ctx.fill();
+  ctx.restore();
+}
+
+// --- Pip: one connected little keeper ---
+function drawPip(ctx, s, t) {
+  const P = CONFIG.palette;
+  const x = s.pipX;
+  const feetY = CONFIG.floorY;
+  const walking = s.walking;
+  const bob = walking ? Math.abs(Math.sin(s.stepPhase)) * 4 : Math.sin(t * 1.5) * 1.2;
+  const swing = walking ? Math.sin(s.stepPhase) * 10 : 0;
+  const f = s.facing;
+
+  ctx.save();
+  ctx.translate(x, feetY - bob);
+  ctx.scale(f, 1);
+
+  // legs first: they start inside the body and step out below it
+  ctx.fillStyle = '#3a3f5c';
+  rr(ctx, -14 + swing, -46, 12, 46, 6);
+  ctx.fill();
+  rr(ctx, 2 - swing, -46, 12, 46, 6);
+  ctx.fill();
+  // boots
+  ctx.fillStyle = '#5e3d22';
+  rr(ctx, -16 + swing, -8, 16, 9, 4);
+  ctx.fill();
+  rr(ctx, 0 - swing, -8, 16, 9, 4);
+  ctx.fill();
+
+  // body: one coat blob, shoulders to hem, no separate boxes
+  ctx.fillStyle = '#4a7a5c';
+  ctx.beginPath();
+  ctx.moveTo(-26, -40);
+  ctx.quadraticCurveTo(-30, -92, -12, -102);
+  ctx.quadraticCurveTo(0, -108, 12, -102);
+  ctx.quadraticCurveTo(30, -92, 26, -40);
+  ctx.quadraticCurveTo(14, -30, 0, -30);
+  ctx.quadraticCurveTo(-14, -30, -26, -40);
+  ctx.closePath();
+  ctx.fill();
+  // belt and buttons
+  ctx.fillStyle = '#2b1d16';
+  ctx.fillRect(-24, -58, 48, 7);
+  ctx.fillStyle = P.brassLight;
+  ctx.fillRect(-3, -58, 6, 7);
+  ctx.fillStyle = '#f6e8c8';
+  ctx.beginPath();
+  ctx.arc(0, -76, 3, 0, Math.PI * 2);
+  ctx.arc(0, -88, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // arms: sleeves that hang from the shoulders, hands at the ends
+  ctx.strokeStyle = '#4a7a5c';
+  ctx.lineWidth = 11;
+  ctx.lineCap = 'round';
+  const armSwing = walking ? Math.sin(s.stepPhase) * 6 : 0;
+  ctx.beginPath();
+  ctx.moveTo(-20, -94);
+  ctx.quadraticCurveTo(-30, -70, -24 + armSwing * 0.4, -52);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(20, -94);
+  ctx.quadraticCurveTo(30, -70, 24 - armSwing * 0.4, -52);
+  ctx.stroke();
+  ctx.fillStyle = '#f0c8a0';
+  ctx.beginPath();
+  ctx.arc(-24 + armSwing * 0.4, -50, 5, 0, Math.PI * 2);
+  ctx.arc(24 - armSwing * 0.4, -50, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // neck, then head sitting on it
+  ctx.fillStyle = '#f0c8a0';
+  ctx.fillRect(-7, -112, 14, 14);
+  ctx.beginPath();
+  ctx.arc(0, -128, 21, 0, Math.PI * 2);
+  ctx.fill();
+  // hair and cap
+  ctx.fillStyle = '#6b4a2f';
+  ctx.beginPath();
+  ctx.arc(0, -132, 21, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#31456b';
+  ctx.beginPath();
+  ctx.arc(0, -134, 21, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.quadraticCurveTo(0, -152, 0, -134);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#31456b';
+  ellipse(ctx, 8, -146, 16, 5);
+  ctx.fill();
+  // face
+  ctx.fillStyle = P.ink;
+  ctx.beginPath();
+  ctx.arc(-7, -128, 2.4, 0, Math.PI * 2);
+  ctx.arc(7, -128, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = P.ink;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, -120, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  // cheeks
+  ctx.fillStyle = 'rgba(220,110,90,0.55)';
+  ctx.beginPath();
+  ctx.arc(-13, -121, 4, 0, Math.PI * 2);
+  ctx.arc(13, -121, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // soft contact shadow under his boots
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ellipse(ctx, x, feetY + 2, 30, 5);
+  ctx.fill();
+}
+
+// --- dialogue bar ---
+function drawDialogue(ctx, s) {
+  ctx.fillStyle = 'rgba(20,14,24,0.82)';
+  rr(ctx, 20, 606, 1240, 52, 12);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,215,106,0.5)';
+  ctx.lineWidth = 1.5;
+  rr(ctx, 20, 606, 1240, 52, 12);
+  ctx.stroke();
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(d.speaker, DIALOGUE.x + 20, DIALOGUE.y + 26);
-  ctx.fillStyle = P.dialogueInk;
-  ctx.font = '17px Georgia, serif';
-  wrapText(ctx, d.text, DIALOGUE.x + 20, DIALOGUE.y + 52, DIALOGUE.width - 40, 24);
+  ctx.fillText(s.speaker + ':', 40, 628);
+  ctx.fillStyle = '#f6e8c8';
+  ctx.font = '16px sans-serif';
+  wrapText(ctx, s.dialogue, 40, 648, 1200, 20);
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
@@ -550,7 +645,7 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
   let line = '';
   let cy = y;
   for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
+    const test = line ? line + ' ' + word : word;
     if (ctx.measureText(test).width > maxWidth && line) {
       ctx.fillText(line, x, cy);
       line = word;
@@ -562,116 +657,113 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
   if (line) ctx.fillText(line, x, cy);
 }
 
-function drawInventory(ctx, state) {
-  ctx.fillStyle = 'rgba(43, 29, 51, 0.9)';
-  roundRect(ctx, INVENTORY.x, INVENTORY.y, INVENTORY.width, INVENTORY.height, 10);
+// --- inventory strip: two slots, items appear as Pip collects them ---
+function drawInventory(ctx, s) {
+  ctx.fillStyle = 'rgba(20,14,24,0.82)';
+  rr(ctx, 20, 664, 1240, 48, 12);
   ctx.fill();
-  ctx.fillStyle = '#e8b04b';
-  ctx.font = 'bold 13px Georgia, serif';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('POCKETS', INVENTORY.x + 16, INVENTORY.y + 36);
-  const items = inventoryItems(state);
-  for (let i = 0; i < 2; i += 1) {
-    const sx = INVENTORY.x + 110 + i * (INVENTORY.slot + INVENTORY.gap);
-    const sy = INVENTORY.y + 2;
-    const item = items[i];
-    const isSelected = item !== undefined && state.selected === item.id;
-    ctx.fillStyle = isSelected ? '#3a5a4a' : '#5c3a54';
-    roundRect(ctx, sx, sy, INVENTORY.slot, INVENTORY.slot, 8);
+  ctx.fillText('POCKETS', 40, 693);
+  CONFIG.inventory.forEach((item, i) => {
+    const sx = 130 + i * 120;
+    ctx.fillStyle = 'rgba(246,232,200,0.12)';
+    rr(ctx, sx, 672, 104, 32, 8);
     ctx.fill();
-    ctx.strokeStyle = isSelected ? P.glow : 'rgba(232, 176, 75, 0.5)';
-    ctx.lineWidth = 2;
-    roundRect(ctx, sx, sy, INVENTORY.slot, INVENTORY.slot, 8);
+    ctx.strokeStyle = 'rgba(246,232,200,0.4)';
+    ctx.lineWidth = 1.5;
+    rr(ctx, sx, 672, 104, 32, 8);
     ctx.stroke();
-    if (item) {
-      drawItemIcon(ctx, item.id, sx + INVENTORY.slot / 2, sy + INVENTORY.slot / 2);
+    const held = item.id === 'oil' ? s.hasOil : s.hasMatch;
+    if (held) {
+      if (item.id === 'oil') drawOilCan(ctx, sx + 26, 700, 0.62);
+      else drawMatchbox(ctx, sx + 26, 700);
+      ctx.fillStyle = '#f6e8c8';
+      ctx.font = '13px sans-serif';
+      ctx.fillText(item.label, sx + 48, 693);
     } else {
-      ctx.fillStyle = 'rgba(239, 230, 208, 0.35)';
-      ctx.font = '11px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('empty', sx + INVENTORY.slot / 2, sy + INVENTORY.slot / 2 + 4);
+      ctx.fillStyle = 'rgba(246,232,200,0.45)';
+      ctx.font = 'italic 12px sans-serif';
+      ctx.fillText('— empty —', sx + 14, 693);
     }
-  }
-  // The goal reminder, at the strip's right end.
-  ctx.fillStyle = '#efe6d0';
-  ctx.font = 'italic 14px Georgia, serif';
+  });
+  ctx.fillStyle = 'rgba(246,232,200,0.6)';
+  ctx.font = '13px sans-serif';
   ctx.textAlign = 'right';
-  const goal = state.flags.lampLit
-    ? 'The light is back — the ship is safe!'
-    : state.flags.lampOiled
-      ? 'The wick is oiled. Find a flame!'
-      : 'Goal: light the lamp before eight.';
-  ctx.fillText(goal, INVENTORY.x + INVENTORY.width - 16, INVENTORY.y + 36);
+  ctx.fillText('Click a glowing spot  •  Tab to choose  •  Enter to use  •  M mutes', 1240, 693);
+  ctx.textAlign = 'left';
 }
 
-function drawItemIcon(ctx, id, x, y) {
-  if (id === 'oil') drawOilCan(ctx, x, y + 4, 0.55);
-  else if (id === 'matches') {
-    ctx.save();
-    ctx.translate(x, y + 2);
-    ctx.scale(0.8, 0.8);
-    drawMatchbox(ctx, 0, 0);
-    ctx.restore();
+// --- hover ring + floating label, and the Tab focus ring ---
+function drawHover(ctx, s, t) {
+  const P = CONFIG.palette;
+  const pulse = 1 + Math.sin(t * 3) * 0.06;
+  for (const h of CONFIG.hotspots) {
+    const isHover = s.hover === h.id;
+    const isFocus = CONFIG.hotspots[s.focusIndex].id === h.id;
+    if (!isHover && !isFocus) {
+      // a faint gold shimmer so every hotspot reads as usable
+      ctx.fillStyle = 'rgba(255,215,106,0.35)';
+      ctx.beginPath();
+      ctx.arc(h.x, h.y - h.r * 0.55, 3 + Math.sin(t * 2 + h.x) * 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.strokeStyle = P.gold;
+    ctx.lineWidth = isHover ? 3.5 : 2;
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, h.r * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    // floating label above the ring
+    ctx.font = 'bold 15px sans-serif';
+    const w = ctx.measureText(h.label).width + 24;
+    const lx = Math.max(12, Math.min(CONFIG.width - w - 12, h.x - w / 2));
+    const ly = h.y - h.r - 34;
+    ctx.fillStyle = 'rgba(20,14,24,0.9)';
+    pill(ctx, lx, ly, w, 26);
+    ctx.fill();
+    ctx.strokeStyle = P.gold;
+    ctx.lineWidth = 1.5;
+    pill(ctx, lx, ly, w, 26);
+    ctx.stroke();
+    ctx.fillStyle = P.gold;
+    ctx.textAlign = 'center';
+    ctx.fillText(h.label, lx + w / 2, ly + 18);
+    ctx.textAlign = 'left';
   }
 }
 
-function drawTitle(ctx, state) {
-  ctx.fillStyle = 'rgba(13, 18, 48, 0.72)';
-  ctx.fillRect(0, 0, STAGE.width, STAGE.height);
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 64px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Pip and the', 640, 240);
-  ctx.fillText('Lighthouse Lamp', 640, 315);
-  ctx.fillStyle = '#efe6d0';
-  ctx.font = 'italic 22px Georgia, serif';
-  ctx.fillText('A tiny point-and-click tale of oil, matches and one very dark night.', 640, 365);
-  const pulse = 0.6 + 0.4 * Math.sin(state.time * 2.5);
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = '#ffd977';
-  ctx.font = 'bold 24px Georgia, serif';
-  ctx.fillText('Click anywhere to begin', 640, 450);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(239, 230, 208, 0.8)';
-  ctx.font = '16px Georgia, serif';
-  ctx.fillText('Click things to look, talk and pick them up. Tab cycles, Enter uses, 1 and 2 pick pockets.', 640, 500);
-}
-
-function drawWin(ctx, state) {
-  ctx.fillStyle = 'rgba(13, 18, 48, 0.45)';
-  ctx.fillRect(0, 0, STAGE.width, 300);
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 52px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('The light is back!', 640, 130);
-  ctx.fillStyle = '#fff8e7';
-  ctx.font = 'italic 22px Georgia, serif';
-  ctx.fillText('The beam turns over the sea, and the ship comes safely home.', 640, 175);
-  ctx.fillText('Miso purrs. Pip is a keeper now.', 640, 208);
-  const pulse = 0.6 + 0.4 * Math.sin(state.time * 2.5);
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = '#ffd977';
-  ctx.font = 'bold 20px Georgia, serif';
-  ctx.fillText('Click to play again', 640, 260);
-  ctx.globalAlpha = 1;
-}
-
-/** Draw the whole game, one frame. */
-export function render(ctx, state) {
-  ctx.clearRect(0, 0, STAGE.width, STAGE.height);
-  drawRoom(ctx, state);
-  drawPip(ctx, state);
-  if (state.screen !== 'title') drawHotspotHints(ctx, state);
-  drawDialogue(ctx, state);
-  drawInventory(ctx, state);
-  // The mute note, top right.
-  ctx.fillStyle = 'rgba(43, 29, 51, 0.75)';
-  roundRect(ctx, STAGE.width - 92, 12, 80, 30, 8);
+// --- win overlay: kept high on the wall so the lit lamp, the beam
+// and the ship in the window all stay visible behind it ---
+function drawWin(ctx, s, t) {
+  ctx.fillStyle = 'rgba(16,10,28,0.45)';
+  ctx.fillRect(0, 0, CONFIG.width, CONFIG.height);
+  const w = 560, h = 190;
+  const x = (CONFIG.width - w) / 2, y = 36;
+  ctx.fillStyle = 'rgba(246,232,200,0.96)';
+  rr(ctx, x, y, w, h, 18);
   ctx.fill();
-  ctx.fillStyle = '#efe6d0';
-  ctx.font = '13px Georgia, serif';
+  ctx.strokeStyle = '#d9a441';
+  ctx.lineWidth = 3;
+  rr(ctx, x, y, w, h, 18);
+  ctx.stroke();
+  ctx.fillStyle = '#2b1d16';
+  ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(state.muted ? '♪ muted (M)' : '♪ sound (M)', STAGE.width - 52, 32);
-  if (state.screen === 'title') drawTitle(ctx, state);
-  if (state.screen === 'win') drawWin(ctx, state);
+  ctx.fillText('The ship is coming home!', CONFIG.width / 2, y + 56);
+  ctx.font = '17px sans-serif';
+  ctx.fillText('The light brought her back safe.', CONFIG.width / 2, y + 92);
+  ctx.fillText('Pip and Miso did it — together.', CONFIG.width / 2, y + 118);
+  // play again button
+  const bw = 190, bh = 46;
+  const bx = CONFIG.width / 2 - bw / 2, by = y + h - 62;
+  ctx.fillStyle = '#31456b';
+  rr(ctx, bx, by, bw, bh, 10);
+  ctx.fill();
+  ctx.fillStyle = '#f6e8c8';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('Play again', CONFIG.width / 2, by + 29);
+  ctx.textAlign = 'left';
+  s.playAgain = { x: bx, y: by, w: bw, h: bh };
 }
