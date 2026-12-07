@@ -1,53 +1,55 @@
-// The screenshot scenes behind ?shot=start|play|cat|win. Each one sets the
-// real game state directly — the same state a player reaches by playing — so
-// every screenshot is a frame the game itself really shows, and the same
-// shot always gives the same frame.
+// shots.js — the four staged moments the screenshots are taken from.
+// Each one sets the state directly (no walking, no waiting) so a
+// screenshot shows exactly the intended beat. main.js applies one when
+// the page opens with ?shot=start|play|cat|win.
 
-import { SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, createGameState, say } from './state.js';
-import { useHotspot } from './story.js';
+const Shots = {
+  // The opening: Pip by the door, lamp dark, Miso on the rug.
+  start(s) {
+    s.pipX = 480;
+    s.pipTarget = 480;
+    say(s, STORY.intro.speaker, STORY.intro.text);
+  },
 
-function freshPip(state, x) {
-  state.pip.x = x;
-  state.pip.targetX = null;
-  state.pip.walking = false;
-  state.pending = null;
-}
+  // Mid-game: both pockets full, Pip beside the table about to pour the oil.
+  play(s) {
+    s.hasOil = true;
+    s.hasMatch = true;
+    s.pipX = 655;
+    s.pipTarget = 655;
+    s.facing = 1;
+    say(s, 'Pip', 'Oil in one pocket, matches in the other. Now — the lamp.');
+  },
 
-export function stageShot(name, state) {
-  const fresh = createGameState();
-  Object.assign(state, fresh);
-  state.time = 3;
-  if (name === 'play') {
-    state.screen = SCREEN_PLAY;
-    useHotspot(state, 'oilcan');
-    useHotspot(state, 'matches');
-    freshPip(state, 830);
-    state.pip.facing = 1;
-    say(state, 'Miso', 'Miso: Oil in one hand, matches in the other. You are almost a keeper, Pip.');
-    state.hovered = 'lamp';
-    return;
-  }
-  if (name === 'cat') {
-    state.screen = SCREEN_PLAY;
-    useHotspot(state, 'oilcan');
-    freshPip(state, 420);
-    state.pip.facing = -1;
-    say(state, 'Miso', 'Miso: You smell of oil. The matches are on the table, if your paws can reach.');
-    state.hovered = 'cat';
-    return;
-  }
-  if (name === 'win') {
-    state.screen = SCREEN_PLAY;
-    useHotspot(state, 'oilcan');
-    useHotspot(state, 'matches');
-    useHotspot(state, 'lamp');
-    useHotspot(state, 'lamp');
-    freshPip(state, 930);
-    state.pip.facing = 1;
-    state.screen = SCREEN_WIN;
-    say(state, 'Pip', 'The match catches — and the lamp wakes up! Light pours out over the sea!');
-    return;
-  }
-  state.screen = SCREEN_TITLE;
-  state.time = 1.5;
+  // Talking to Miso: her line changes with the puzzle, here after the oil.
+  cat(s) {
+    s.hasOil = true;
+    s.pipX = 380;
+    s.pipTarget = 380;
+    s.facing = -1;
+    const line = STORY.cat[1];
+    say(s, line.speaker, line.text);
+  },
+
+  // The win: lamp lit, beam sweeping, ship in the window.
+  win(s) {
+    s.hasOil = true;
+    s.oilPoured = true;
+    s.hasMatch = true;
+    s.lit = true;
+    s.won = true;
+    s.shipX = 210;
+    s.beamTime = 2.2;
+    s.pipX = 640;
+    s.pipTarget = 640;
+    s.facing = -1;
+    say(s, STORY.win.speaker, STORY.win.text);
+  },
+};
+
+function applyShot(s, name) {
+  const shot = Shots[name];
+  if (!shot) return false;
+  shot(s);
+  return true;
 }
