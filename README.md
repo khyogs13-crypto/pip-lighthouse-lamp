@@ -35,10 +35,10 @@ network. The whole game is static files under `game/`.
 - `main.ts` — the hand-in program: copies `game/` and `screenshots/` to
   `/output` and writes `dossier.json` with the kit's `vendor/makefun-game.ts`.
 - `game/index.html` — the page; `game/src/` holds one job per file:
-  `config.js` (tuning, palette, hotspots), `state.js` (game state),
+  `config.js` (stage, palette, hotspots), `state.js` (game state),
   `story.js` (dialogue and puzzle logic), `render.js` (the painted scene),
-  `input.js` (mouse and keyboard), `audio.js` (synthesised sounds),
-  `shots.js` (the screenshot scenes), `main.js` (the loop).
+  `audio.js` (synthesised sounds), `input.js` (mouse and keyboard),
+  `shots.js` (the staged screenshot moments), `main.js` (game loop).
 - `screenshots/` — four real renders of the game in a browser:
   `1-start.jpg` (title), `2-play.jpg` (mid-game, both pockets full),
   `3-cat.jpg` (talking to Miso), `4-win.jpg` (the lamp lit).
